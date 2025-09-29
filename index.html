@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Catch the Chicken! — KFC Bucket + Leaderboard</title>
+  <style>
+    :root {
+      --bg: #0e0f14;
+      --panel: #151824;
+      --accent: #ffcc33;
+      --good: #4cd964;
+      --bad: #ff5e57;
+      --text: #e7e9ef;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: radial-gradient(1200px 800px at 50% -200px, #1e2132 0%, var(--bg) 50%, #0a0b10 100%); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; }
+    .wrap { display: grid; place-items: center; height: 100%; padding: 16px; }
+    .card {
+      width: min(96vw, 640px);
+      background: linear-gradient(180deg, #1a1e2b 0%, var(--panel) 100%);
+      border: 1px solid #2a2e42; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.35); padding: 12px 12px 16px;
+    }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: .4px; display: flex; align-items: center; gap: 8px; }
+    header h1 .emoji { filter: drop-shadow(0 2px 2px rgba(0,0,0,.4)); }
+    header .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: #252a3f; color: var(--text); border: 1px solid #2f3550; padding: 8px 12px; border-radius: 10px;
+      cursor: pointer; font-weight: 600;
+    }
+    button:hover { background: #2b3150; }
+    button:active { transform: translateY(1px); }
+    #canvas {
+      width: 100%; height: auto; border-radius: 12px; background: linear-gradient(180deg,#0c101a 0%, #0f1422 60%, #0d1322 100%); display: block;
+      border: 1px solid #2a2f49;
+    }
+    .hud {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-weight: 700; margin: 8px 2px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .hud .center { justify-self: center; }
+    .hud .right { justify-self: end; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: #20253a; border: 1px solid #2a2f49;
+    }
+    .notice { text-align: center; font-size: 12px; opacity: .8; margin-top: 8px; }
+    /* Touch controls (shown only on small screens) */
+    .touch { margin-top: 10px; display: none; gap: 8px; justify-content: center; }
+    .touch button { width: 44%; padding: 12px 0; font-size: 16px; }
+    @media (max-width: 720px) { .touch { display: flex; } }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: min(92vw, 460px); background: #171b2a; border: 1px solid #2b3150; border-radius: 14px; padding: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    }
+    .modal h2 { margin: 0 0 8px 0; font-size: 18px; }
+    .modal p { margin: 6px 0 12px; opacity: .85; font-size: 14px; }
+    .modal .row { display: flex; gap: 8px; }
+    input[type="number"] {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #2f3550; background: #20253a; color: var(--text);
+      font-size: 16px;
+    }
+    .leaderboard {
+      margin-top: 10px; border-top: 1px dashed #2a2f49; padding-top: 10px; max-height: 250px; overflow: auto;
+    }
+    .lb-row {
+      display: grid; grid-template-columns: 40px 1fr 80px; align-items: center; gap: 8px;
+      padding: 6px 8px; border-radius: 8px; background: #1a1f31; border: 1px solid #263052; margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lb-row .rank { opacity: .8; }
+    .lb-row .id   { font-weight: 700; }
+    .lb-row .score { justify-self: end; }
+    .empty { opacity: .7; font-style: italic; text-align: center; padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1><span class="emoji" aria-hidden="true">🍗</span> Catch the Chicken!</h1>
+        <div class="controls">
+          <button id="btnPause" aria-pressed="false">Pause</button>
+          <button id="btnReset">Reset</button>
+          <button id="btnSubmitScore" title="Submit your score with a numeric ID">Submit Score</button>
+          <button id="btnLeaderboard">Leaderboard</button>
+        </div>
+      </header>
+
+      <canvas id="canvas" width="640" height="900" aria-label="Game canvas"></canvas>
+
+      <div class="hud" role="status" aria-live="polite">
+        <div class="pill">Score: <span id="score">0</span></div>
+        <div class="pill center">Level: <span id="level">1</span></div>
+        <div class="pill right">Lives: <span id="lives">3</span></div>
+      </div>
+
+      <div class="touch" aria-hidden="false">
+        <button id="leftBtn">⟵ Left</button>
+        <button id="rightBtn">Right ⟶</button>
+      </div>
+
+      <p class="notice">Keyboard: ◀ ▶ or A / D. • Catch 🍗 to score. • Miss 3 times and it’s game over. • Submit your score using a numeric Player ID.</p>
+    </div>
+  </div>
+
+  <!-- Submit Score / Leaderboard Modal -->
+  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal">
+      <h2 id="modalTitle">Submit Score</h2>
+      <p id="modalDesc">Enter a numeric Player ID (e.g., employee # or phone last 4). We’ll save your best score.</p>
+      <div class="row" style="margin-bottom:8px">
+        <input id="playerIdInput" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Player ID (numbers only)" />
+        <button id="saveScoreBtn">Save</button>
+      </div>
+
+      <div class="leaderboard" id="leaderboard">
+        <!-- Rows injected here -->
+      </div>
+
+      <div class="row" style="justify-content:flex-end; margin-top:8px">
+        <button id="closeModalBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    // Canvas setup with HiDPI support
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeForHiDPI() {
+      const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      const cssWidth = canvas.clientWidth;
+      const cssHeight = Math.round(cssWidth * 900 / 640); // keep aspect ratio
+      canvas.style.height = cssHeight + 'px';
+      canvas.width = Math.round(cssWidth * dpr);
+      canvas.height = Math.round(cssHeight * dpr);
+      scale = dpr;
+    }
+
+    let scale = 1;
+    resizeForHiDPI();
+    window.addEventListener('resize', resizeForHiDPI);
+
+    // Game state
+    const state = {
+      running: true,
+      score: 0,
+      lives: 3,
+      level: 1,
+      bucketX: 0.5, // normalized (0..1)
+      bucketWidth: 0.18, // wider for bucket look
+      bucketSpeed: 0.7, // normalized per second
+      items: [],
+      spawnTimer: 0,
+      spawnEvery: 1.1, // seconds; decreases per level
+      gravity: 0.35, // normalized per second^2; increases per level
+      lastTs: performance.now()
+    };
+
+    // UI elements
+    const $score = document.getElementById('score');
+    const $lives = document.getElementById('lives');
+    const $level = document.getElementById('level');
+    const $btnPause = document.getElementById('btnPause');
+    const $btnReset = document.getElementById('btnReset');
+    const $btnSubmitScore = document.getElementById('btnSubmitScore');
+    const $btnLeaderboard = document.getElementById('btnLeaderboard');
+
+    const $leftBtn = document.getElementById('leftBtn');
+    const $rightBtn = document.getElementById('rightBtn');
+
+    const $modalBackdrop = document.getElementById('modalBackdrop');
+    const $playerIdInput = document.getElementById('playerIdInput');
+    const $saveScoreBtn = document.getElementById('saveScoreBtn');
+    const $closeModalBtn = document.getElementById('closeModalBtn');
+    const $leaderboard = document.getElementById('leaderboard');
+    const $modalTitle = document.getElementById('modalTitle');
+    const $modalDesc = document.getElementById('modalDesc');
+
+    // Leaderboard storage
+    const LB_KEY = 'ctc_leaderboard_v1';
+    function loadLB() {
+      try { return JSON.parse(localStorage.getItem(LB_KEY) || '[]'); } catch { return []; }
+    }
+    function saveLB(lb) {
+      localStorage.setItem(LB_KEY, JSON.stringify(lb));
+    }
+    function submitScore(id, score) {
+      if (!/^\d+$/.test(String(id))) return { ok:false, reason:'ID must be numeric' };
+      const lb = loadLB();
+      const existing = lb.find(e => e.id === String(id));
+      if (!existing || score > existing.score) {
+        const entry = { id: String(id), score: Number(score), ts: Date.now() };
+        if (existing) {
+          existing.score = entry.score; existing.ts = entry.ts;
+        } else {
+          lb.push(entry);
+        }
+        saveLB(lb);
+        return { ok:true, best: entry.score };
+      } else {
+        return { ok:true, best: existing.score };
+      }
+    }
+    function topLB(limit=10) {
+      const lb = loadLB().slice().sort((a,b) => b.score - a.score || a.ts - b.ts);
+      return lb.slice(0, limit);
+    }
+    function renderLB() {
+      const rows = topLB(15);
+      if (!rows.length) {
+        $leaderboard.innerHTML = '<div class="empty">No scores yet. Be the first!</div>';
+        return;
+      }
+      $leaderboard.innerHTML = rows.map((r,i)=>`
+        <div class="lb-row">
+          <div class="rank">#${i+1}</div>
+          <div class="id">Player ${r.id}</div>
+          <div class="score">${r.score}</div>
+        </div>
+      `).join('');
+    }
+
+    function openModal(mode='submit') {
+      $modalBackdrop.style.display = 'flex';
+      $modalBackdrop.setAttribute('aria-hidden','false');
+      if (mode === 'submit') {
+        $modalTitle.textContent = 'Submit Score';
+        $modalDesc.textContent = 'Enter a numeric Player ID (e.g., employee # or phone last 4). We’ll save your best score.';
+        $playerIdInput.style.display = '';
+        $saveScoreBtn.style.display = '';
+      } else {
+        $modalTitle.textContent = 'Leaderboard';
+        $modalDesc.textContent = 'Top scores (this device). Submit your score with a numeric ID.';
+        $playerIdInput.style.display = 'none';
+        $saveScoreBtn.style.display = 'none';
+      }
+      renderLB();
+      if (mode === 'submit') $playerIdInput.focus();
+    }
+    function closeModal() {
+      $modalBackdrop.style.display = 'none';
+      $modalBackdrop.setAttribute('aria-hidden','true');
+    }
+
+    $saveScoreBtn.addEventListener('click', () => {
+      const id = $playerIdInput.value.trim();
+      if (!/^\d+$/.test(id)) { alert('Please enter numbers only for Player ID.'); return; }
+      const res = submitScore(id, state.score);
+      renderLB();
+      if (res.ok) {
+        alert(`Saved! Best score for Player ${id}: ${res.best}`);
+        $playerIdInput.value = '';
+      } else {
+        alert(res.reason || 'Failed to save score');
+      }
+    });
+    $closeModalBtn.addEventListener('click', closeModal);
+    $btnSubmitScore.addEventListener('click', ()=>openModal('submit'));
+    $btnLeaderboard.addEventListener('click', ()=>openModal('view'));
+
+    // Controls
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft','ArrowRight','a','d','A','D',' '].includes(e.key)) e.preventDefault();
+      if (e.key === ' ') togglePause();
+      if (['ArrowLeft','a','A'].includes(e.key)) keys.add('left');
+      if (['ArrowRight','d','D'].includes(e.key)) keys.add('right');
+    });
+    window.addEventListener('keyup', (e) => {
+      if (['ArrowLeft','a','A'].includes(e.key)) keys.delete('left');
+      if (['ArrowRight','d','D'].includes(e.key)) keys.delete('right');
+    });
+
+    // Touch buttons
+    let touchLeft = false, touchRight = false;
+    $leftBtn.addEventListener('touchstart', () => touchLeft = true);
+    $leftBtn.addEventListener('touchend', () => touchLeft = false);
+    $rightBtn.addEventListener('touchstart', () => touchRight = true);
+    $rightBtn.addEventListener('touchend', () => touchRight = false);
+    $leftBtn.addEventListener('mousedown', () => touchLeft = true);
+    $leftBtn.addEventListener('mouseup', () => touchLeft = false);
+    $rightBtn.addEventListener('mousedown', () => touchRight = true);
+    $rightBtn.addEventListener('mouseup', () => touchRight = false);
+
+    $btnPause.addEventListener('click', togglePause);
+    $btnReset.addEventListener('click', resetGame);
+
+    function togglePause() {
+      state.running = !state.running;
+      $btnPause.textContent = state.running ? 'Pause' : 'Resume';
+      $btnPause.setAttribute('aria-pressed', state.running ? 'false' : 'true');
+      state.lastTs = performance.now();
+    }
+
+    function resetGame() {
+      state.running = true;
+      state.score = 0;
+      state.lives = 3;
+      state.level = 1;
+      state.bucketX = 0.5;
+      state.items = [];
+      state.spawnTimer = 0;
+      state.spawnEvery = 1.1;
+      state.gravity = 0.35;
+      updateHUD();
+      $btnPause.textContent = 'Pause';
+      $btnPause.setAttribute('aria-pressed', 'false');
+    }
+
+    // Helpers
+    function updateHUD() {
+      $score.textContent = state.score;
+      $lives.textContent = state.lives;
+      $level.textContent = state.level;
+    }
+
+    function levelUp() {
+      state.level++;
+      state.spawnEvery = Math.max(0.45, state.spawnEvery - 0.09);
+      state.gravity = Math.min(0.85, state.gravity + 0.06);
+      updateHUD();
+      flashBanner(`Level ${state.level}!`);
+    }
+
+    let bannerText = '';
+    let bannerTime = 0;
+    function flashBanner(text) {
+      bannerText = text;
+      bannerTime = 1.2; // seconds
+    }
+
+    // Spawn logic
+    function spawnItem() {
+      const x = Math.random(); // normalized 0..1
+      const size = 0.06 + Math.random() * 0.02; // normalized height
+      const rot = (Math.random() - 0.5) * 0.6;
+      state.items.push({ x, y: -size, vy: 0, size, rot, spin: (Math.random() - 0.5) * 2 });
+    }
+
+    // Drawing primitives (normalized coordinates to pixels)
+    function n2x(nx) { return nx * canvas.width; }
+    function n2y(ny) { return ny * canvas.height; }
+
+    // KFC bucket bucket!
+    function drawBucketKFC(nx, ny, w) {
+      const px = canvas.width, py = canvas.height;
+      const bw = n2x(w);
+      const bh = n2y(w * 0.58); // bucket height relative to width
+      const x = n2x(nx) - bw/2;
+      const y = n2y(ny) - bh/2;
+
+      ctx.save();
+      ctx.translate(x, y);
+
+      // Slight trapezoid look (wider top)
+      const topW = bw * 1.05;
+      const bottomW = bw * 0.90;
+      const h = bh;
+      const topX = (bw - topW)/2;
+      const bottomX = (bw - bottomW)/2;
+
+      // Draw bucket body path
+      ctx.beginPath();
+      ctx.moveTo(topX, 0);
+      ctx.lineTo(topX + topW, 0);
+      ctx.lineTo(bottomX + bottomW, h);
+      ctx.lineTo(bottomX, h);
+      ctx.closePath();
+
+      // Base fill white (for stripes gaps)
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      // Red stripes (3)
+      ctx.save();
+      ctx.clip(); // confine stripes inside
+      const stripeW = topW / 5;
+      function stripePath(i) {
+        const xTop = topX + i * stripeW;
+        const xTopEnd = xTop + stripeW;
+        const xBot = bottomX + (i * stripeW) * (bottomW/topW);
+        const xBotEnd = xBot + stripeW * (bottomW/topW);
+        ctx.beginPath();
+        ctx.moveTo(xTop, 0);
+        ctx.lineTo(xTopEnd, 0);
+        ctx.lineTo(xBotEnd, h);
+        ctx.lineTo(xBot, h);
+        ctx.closePath();
+      }
+      ctx.fillStyle = '#e4002b'; // KFC red tone
+      stripePath(0); ctx.fill();
+      stripePath(2); ctx.fill();
+      stripePath(4); ctx.fill();
+      ctx.restore();
+
+      // Rim
+      ctx.strokeStyle = '#111622';
+      ctx.lineWidth = Math.max(2, px * 0.004);
+      ctx.stroke();
+
+      // "KFC" text mark
+      ctx.font = Math.round(bw * 0.14) + 'px Impact, Haettenschweiler, Arial Black, system-ui';
+      ctx.fillStyle = '#111';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('KFC', bw/2, h*0.58);
+
+      ctx.restore();
+    }
+
+    function drawChicken(nx, ny, size, rot) {
+      // A simple stylized drumstick
+      ctx.save();
+      ctx.translate(n2x(nx), n2y(ny));
+      ctx.rotate(rot);
+
+      const s = size * Math.min(canvas.width, canvas.height);
+
+      // Meat (oval)
+      ctx.fillStyle = '#d67a2b';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s*0.55, s*0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glaze highlight
+      ctx.fillStyle = 'rgba(255, 240, 210, .35)';
+      ctx.beginPath();
+      ctx.ellipse(-s*0.15, -s*0.12, s*0.25, s*0.16, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bone
+      ctx.fillStyle = '#f2e9da';
+      ctx.beginPath();
+      ctx.roundRect(s*0.25, -s*0.09, s*0.55, s*0.18, s*0.09);
+      ctx.fill();
+
+      // Bone knobs
+      ctx.beginPath();
+      ctx.arc(s*0.82, -s*0.07, s*0.11, 0, Math.PI*2);
+      ctx.arc(s*0.82,  s*0.07, s*0.11, 0, Math.PI*2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawBanner(text, t) {
+      if (!text) return;
+      const alpha = Math.min(1, t * 2);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const pad = 16 * scale;
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.font = Math.round(24*scale) + 'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+      const w = ctx.measureText(text).width + pad * 4;
+      ctx.fillRect(canvas.width/2 - w/2, 20*scale, w, 40*scale);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd966';
+      ctx.fillText(text, canvas.width/2, 48*scale);
+      ctx.restore();
+    }
+
+    function drawPaused() {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.font = Math.round(36*scale) + 'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e7e9ef';
+      ctx.fillText('Paused', canvas.width/2, canvas.height/2 - 12*scale);
+      ctx.font = Math.round(16*scale) + 'px system-ui';
+      ctx.fillStyle = '#c8cbe0';
+      ctx.fillText('Press Space or tap Pause to resume', canvas.width/2, canvas.height/2 + 16*scale);
+      ctx.restore();
+    }
+
+    function pulseHUD(el, color) {
+      const orig = el.style.color;
+      el.style.transition = 'color .15s ease, transform .15s ease';
+      el.style.color = color;
+      el.style.transform = 'scale(1.15)';
+      setTimeout(() => {
+        el.style.color = '';
+        el.style.transform = 'scale(1)';
+      }, 180);
+    }
+
+    function gameOver() {
+      state.running = false;
+      flashBanner('Game Over!');
+      // Prompt to submit score
+      setTimeout(() => {
+        openModal('submit');
+        // Draw overlay for clarity
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,.6)';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.font = Math.round(48*scale) + 'px system-ui, -apple-system, Segoe UI, Roboto, Arial';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffb3b3';
+        ctx.fillText('Game Over!', canvas.width/2, canvas.height/2 - 20*scale);
+        ctx.font = Math.round(18*scale) + 'px system-ui';
+        ctx.fillStyle = '#e7e9ef';
+        ctx.fillText('Submit your score via the button', canvas.width/2, canvas.height/2 + 16*scale);
+        ctx.restore();
+      }, 10);
+    }
+
+    // Background
+    function drawBgGrid() {
+      const spacing = Math.max(16, Math.round(canvas.width * 0.03));
+      ctx.save();
+      ctx.globalAlpha = 0.25;
+      ctx.strokeStyle = '#141827';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += spacing) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += spacing) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Game loop
+    function step(ts) {
+      requestAnimationFrame(step);
+      const dt = Math.min(0.033, (ts - state.lastTs) / 1000); // clamp to 30ms
+      state.lastTs = ts;
+
+      // Clear
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBgGrid();
+
+      if (!state.running) { drawPaused(); return; }
+
+      // Move bucket
+      const moveLeft = keys.has('left') || touchLeft;
+      const moveRight = keys.has('right') || touchRight;
+      const speed = state.bucketSpeed;
+      if (moveLeft) state.bucketX -= speed * dt;
+      if (moveRight) state.bucketX += speed * dt;
+      state.bucketX = Math.max(state.bucketWidth/2, Math.min(1 - state.bucketWidth/2, state.bucketX));
+
+      // Spawn items
+      state.spawnTimer += dt;
+      if (state.spawnTimer >= state.spawnEvery) {
+        state.spawnTimer = 0;
+        spawnItem();
+      }
+
+      // Update & draw items
+      const bucketY = 0.92;
+      const bucketW = state.bucketWidth;
+      const catchZoneTop = bucketY - 0.05;
+
+      for (let i = state.items.length - 1; i >= 0; i--) {
+        const it = state.items[i];
+        it.vy += state.gravity * dt;
+        it.y += it.vy * dt;
+        it.rot += it.spin * dt * 0.8;
+
+        drawChicken(it.x, it.y, it.size, it.rot);
+
+        // Caught?
+        const withinX = Math.abs(it.x - state.bucketX) < (bucketW * 0.5);
+        const withinY = (it.y + it.size * 0.3) >= catchZoneTop && (it.y + it.size * 0.3) <= bucketY;
+        if (withinX && withinY) {
+          state.items.splice(i, 1);
+          state.score += 10;
+          if (state.score % 50 === 0) levelUp();
+          updateHUD();
+          pulseHUD($score, '#4cd964');
+          continue;
+        }
+
+        // Missed (fell off screen)
+        if (it.y - it.size > 1.02) {
+          state.items.splice(i, 1);
+          state.lives -= 1;
+          updateHUD();
+          pulseHUD($lives, '#ff5e57');
+          if (state.lives <= 0) {
+            gameOver();
+            return;
+          }
+        }
+      }
+
+      // Draw bucket last (on top)
+      drawBucketKFC(state.bucketX, bucketY, bucketW);
+
+      // Banner
+      if (bannerTime > 0) {
+        bannerTime -= dt;
+        drawBanner(bannerText, Math.max(0, bannerTime));
+      }
+    }
+
+    // Kick off
+    function init() {
+      updateHUD();
+      requestAnimationFrame(step);
+    }
+    init();
+  })();
+  </script>
+</body>
+</html>
